@@ -1,9 +1,11 @@
 name: Java CI
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,3 +24,133 @@ jobs:
           cache: maven
       - name: Build and test
         run: mvn --batch-mode verify
+
+  api-smoke:
+    name: Live API smoke tests
+    runs-on: ubuntu-latest
+    needs: build
+    services:
+      claimflow-db:
+        image: postgres:16
+        env:
+          POSTGRES_DB: claimflow
+          POSTGRES_USER: claimflow
+          POSTGRES_PASSWORD: claimflow
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U claimflow -d claimflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      policycore-db:
+        image: postgres:16
+        env:
+          POSTGRES_DB: policycore
+          POSTGRES_USER: policycore
+          POSTGRES_PASSWORD: policycore
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U policycore -d policycore"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Package both applications
+        run: |
+          (cd claimflow && mvn --batch-mode -DskipTests package)
+          (cd policycore && mvn --batch-mode -DskipTests package)
+
+      - name: Start ClaimFlow against PostgreSQL
+        env:
+          DB_URL: jdbc:postgresql://localhost:5433/claimflow
+          DB_USERNAME: claimflow
+          DB_PASSWORD: claimflow
+          APP_SECURITY_ENABLED: "false"
+        run: |
+          nohup java -jar claimflow/target/*.jar > /tmp/claimflow.log 2>&1 &
+          echo $! > /tmp/claimflow.pid
+
+      - name: Start PolicyCore against PostgreSQL
+        env:
+          DB_URL: jdbc:postgresql://localhost:5434/policycore
+          DB_USERNAME: policycore
+          DB_PASSWORD: policycore
+          APP_SECURITY_ENABLED: "false"
+        run: |
+          nohup java -jar policycore/target/*.jar > /tmp/policycore.log 2>&1 &
+          echo $! > /tmp/policycore.pid
+
+      - name: Wait for both APIs
+        run: |
+          wait_for_api() {
+            url="$1"
+            log="$2"
+            for attempt in $(seq 1 60); do
+              if curl --silent --fail "$url" >/dev/null; then
+                echo "Available: $url"
+                return 0
+              fi
+              sleep 2
+            done
+            echo "Timed out waiting for $url"
+            cat "$log"
+            return 1
+          }
+          wait_for_api http://localhost:8081/api/health /tmp/claimflow.log
+          wait_for_api http://localhost:8082/api/health /tmp/policycore.log
+
+      - name: Verify ClaimFlow HTTP endpoints and lifecycle
+        run: |
+          set -euo pipefail
+          test "$(curl -sS http://localhost:8081/api/health | jq -r .status)" = "UP"
+          claim=$(curl -sS -f -X POST http://localhost:8081/api/claims \
+            -H 'Content-Type: application/json' \
+            -d '{"policyNumber":"POL-SMOKE-1001","claimantName":"Smoke Test","incidentDate":"2026-12-20","incidentDescription":"CI API smoke test","claimAmount":1250.00}')
+          id=$(echo "$claim" | jq -er .id)
+          test "$(curl -sS -f "http://localhost:8081/api/claims/$id" | jq -r .id)" = "$id"
+          test "$(curl -sS -f http://localhost:8081/api/claims | jq 'length')" -ge 1
+          curl -sS -f -X PATCH "http://localhost:8081/api/claims/$id/status" -H 'Content-Type: application/json' -d '{"status":"UNDER_REVIEW"}' | jq -e '.status == "UNDER_REVIEW"'
+          curl -sS -f -X PATCH "http://localhost:8081/api/claims/$id/status" -H 'Content-Type: application/json' -d '{"status":"APPROVED"}' | jq -e '.status == "APPROVED"'
+          curl -sS -f -X PATCH "http://localhost:8081/api/claims/$id/status" -H 'Content-Type: application/json' -d '{"status":"PAID"}' | jq -e '.status == "PAID"'
+          code=$(curl -sS -o /tmp/claim-invalid.json -w '%{http_code}' -X PATCH "http://localhost:8081/api/claims/$id/status" -H 'Content-Type: application/json' -d '{"status":"SUBMITTED"}')
+          test "$code" = "409"
+          code=$(curl -sS -o /tmp/claim-invalid-request.json -w '%{http_code}' -X POST http://localhost:8081/api/claims -H 'Content-Type: application/json' -d '{"policyNumber":"","claimantName":"","claimAmount":0}')
+          test "$code" = "400"
+          echo "ClaimFlow health, create, get, list, valid transitions, invalid transition (409), and validation (400): PASS"
+
+      - name: Verify PolicyCore HTTP endpoints and lifecycle
+        run: |
+          set -euo pipefail
+          test "$(curl -sS http://localhost:8082/api/health | jq -r .status)" = "UP"
+          policy=$(curl -sS -f -X POST http://localhost:8082/api/policies \
+            -H 'Content-Type: application/json' \
+            -d '{"policyNumber":"POL-SMOKE-2001","holderName":"Smoke Test","holderEmail":"smoke@example.com","policyType":"AUTO","premiumAmount":250.00,"effectiveDate":"2027-01-01","expirationDate":"2028-01-01"}')
+          id=$(echo "$policy" | jq -er .id)
+          test "$(curl -sS -f "http://localhost:8082/api/policies/$id" | jq -r .id)" = "$id"
+          test "$(curl -sS -f http://localhost:8082/api/policies | jq 'length')" -ge 1
+          code=$(curl -sS -o /tmp/policy-duplicate.json -w '%{http_code}' -X POST http://localhost:8082/api/policies -H 'Content-Type: application/json' -d '{"policyNumber":"POL-SMOKE-2001","holderName":"Duplicate","holderEmail":"duplicate@example.com","policyType":"AUTO","premiumAmount":250.00,"effectiveDate":"2027-01-01","expirationDate":"2028-01-01"}')
+          test "$code" = "409"
+          curl -sS -f -X PATCH "http://localhost:8082/api/policies/$id/status" -H 'Content-Type: application/json' -d '{"status":"ACTIVE"}' | jq -e '.status == "ACTIVE"'
+          curl -sS -f -X PATCH "http://localhost:8082/api/policies/$id/status" -H 'Content-Type: application/json' -d '{"status":"CANCELLED"}' | jq -e '.status == "CANCELLED"'
+          code=$(curl -sS -o /tmp/policy-invalid.json -w '%{http_code}' -X PATCH "http://localhost:8082/api/policies/$id/status" -H 'Content-Type: application/json' -d '{"status":"ACTIVE"}')
+          test "$code" = "409"
+          code=$(curl -sS -o /tmp/policy-invalid-request.json -w '%{http_code}' -X POST http://localhost:8082/api/policies -H 'Content-Type: application/json' -d '{"policyNumber":"","holderName":"","holderEmail":"bad-email","premiumAmount":0}')
+          test "$code" = "400"
+          echo "PolicyCore health, create, get, list, duplicate (409), valid transitions, invalid transition (409), and validation (400): PASS"
+
+      - name: Show application logs on failure
+        if: failure()
+        run: |
+          echo "===== ClaimFlow ====="
+          cat /tmp/claimflow.log || true
+          echo "===== PolicyCore ====="
+          cat /tmp/policycore.log || true
