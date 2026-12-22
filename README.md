@@ -157,30 +157,45 @@ Hibernate schema generation is set to `update` to make the demo easier to start.
 
 ## Tests and CI
 
-### Latest successful CI run for the application code
+### Latest successful CI run
 
-The latest successful application-code CI run checked here completed on 22 December 2026 (run #6, commit `8efda68279a9de0b005adb88165901cced9ab95f`). The subsequent README-only update is not represented by that run.
+The latest verified run completed successfully on 22 December 2026 (run #8, commit `1428af5d5db57b3c05ad0be1e2022107364f3846`).
+
+[View the successful GitHub Actions run](https://github.com/gautamsoumitra27/insurance-platform-suite/actions/runs/51170557510).
 
 | Check | ClaimFlow | PolicyCore |
 |---|---:|---:|
-| Java 17 setup | Passed | Passed |
-| Maven `verify` | Passed | Passed |
-| Spring application context | Passed | Passed |
-| Tests executed | 1 | 1 |
-| Failures / errors / skipped | 0 / 0 / 0 | 0 / 0 / 0 |
-| Executable JAR packaging | Passed | Passed |
+| Java 17 Maven build and tests | Passed | Passed |
+| Application started successfully | Passed | Passed |
+| PostgreSQL 16 connection | Passed | Passed |
+| Health endpoint | Passed | Passed |
+| Create, get by ID and list | Passed | Passed |
+| Valid status transition | Passed | Passed |
+| Invalid status transition returns HTTP 409 | Passed | Passed |
+| Invalid request validation returns HTTP 400 | Passed | Passed |
+| Duplicate policy number returns HTTP 409 | N/A | Passed |
 
-[View the Java CI run](https://github.com/gautamsoumitra27/insurance-platform-suite/actions/runs/51169055763).
+### Live API smoke-test details
 
-The current test in each application is a Spring Boot context-load test. It confirms that the application context, JPA repository configuration and test database can start. It is not a substitute for endpoint, business-rule, database integration or security tests.
+GitHub Actions starts both Spring Boot applications as separate processes and connects them to separate, fresh PostgreSQL 16 service databases. The workflow then sends real HTTP requests to the running applications; these are not mocked controller calls.
 
-### Checks performed
+**ClaimFlow**
+- `GET /api/health`
+- `POST /api/claims`, `GET /api/claims/{id}`, and `GET /api/claims`
+- Exercises the status path `SUBMITTED → UNDER_REVIEW → APPROVED → PAID`
+- Confirms an invalid transition returns HTTP 409
+- Confirms an invalid create request returns HTTP 400
 
-- **Automated build and tests:** GitHub Actions ran `mvn --batch-mode verify` independently for both applications on Java 17. Both jobs passed.
-- **Persistence startup:** Both test runs connected to their H2 in-memory test databases and initialized the JPA entity manager.
-- **Packaging:** Maven created the executable Spring Boot JAR for each application.
-- **Source/configuration review:** The service logic, request validation, status-transition rules, Maven dependencies, CI workflow and Compose service/database wiring were reviewed.
-- **Docker runtime:** Not executed in this verification environment because Docker is not available. The Compose deployment should therefore be treated as unverified here.
+**PolicyCore**
+- `GET /api/health`
+- `POST /api/policies`, `GET /api/policies/{id}`, and `GET /api/policies`
+- Confirms a duplicate policy number returns HTTP 409
+- Exercises the valid transition `ACTIVE → EXPIRED`
+- Confirms an invalid transition returns HTTP 409
+- Confirms an invalid create request returns HTTP 400
+
+The API smoke tests run with application authentication disabled and against temporary CI databases. They verify the HTTP and persistence paths listed above, but do not test JWT authorization, production deployment, load/performance, or every possible business-rule edge case.
+
 
 ### Run the checks locally
 
