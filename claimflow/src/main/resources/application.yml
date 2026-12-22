@@ -1,0 +1,24 @@
+server:
+  port: ${SERVER_PORT:8081}
+spring:
+  application:
+    name: claimflow
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/claimflow}
+    username: ${DB_USERNAME:claimflow}
+    password: ${DB_PASSWORD:claimflow}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER_URI:http://localhost:9000}
+app:
+  security:
+    enabled: ${APP_SECURITY_ENABLED:false}
