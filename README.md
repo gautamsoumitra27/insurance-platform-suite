@@ -225,7 +225,7 @@ curl -i http://localhost:8082/api/health
 
 ### Current test coverage
 
-The automated suite currently contains one context-load test per application. Dedicated tests for controller responses, request validation, persistence operations, duplicate policy numbers, missing records, invalid status transitions and JWT authorization have not yet been added. These areas should be covered before treating the services as production-ready.
+The automated Maven test suite currently contains one Spring context-load test per application. The separate CI API smoke-test job additionally exercises the HTTP endpoints, PostgreSQL persistence, request validation, duplicate policy numbers and selected status transitions described above. Dedicated automated tests for all edge cases, missing-record behaviour and JWT authorization are still outstanding. These areas should be covered before treating the services as production-ready.
 
 ## Current scope
 
