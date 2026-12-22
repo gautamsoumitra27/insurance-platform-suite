@@ -157,9 +157,9 @@ Hibernate schema generation is set to `update` to make the demo easier to start.
 
 ## Tests and CI
 
-### Latest verified CI run
+### Latest successful CI run for the application code
 
-The latest checked GitHub Actions run completed successfully on 22 December 2026.
+The latest successful application-code CI run checked here completed on 22 December 2026 (run #6, commit `8efda68279a9de0b005adb88165901cced9ab95f`). The subsequent README-only update is not represented by that run.
 
 | Check | ClaimFlow | PolicyCore |
 |---|---:|---:|
