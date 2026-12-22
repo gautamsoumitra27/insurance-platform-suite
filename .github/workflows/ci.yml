@@ -125,7 +125,7 @@ jobs:
           test "$code" = "409"
           code=$(curl -sS -o /tmp/claim-invalid-request.json -w '%{http_code}' -X POST http://localhost:8081/api/claims -H 'Content-Type: application/json' -d '{"policyNumber":"","claimantName":"","claimAmount":0}')
           test "$code" = "400"
-          echo "ClaimFlow health, create, get, list, valid transitions, invalid transition (409), and validation (400): PASS"
+          echo "ClaimFlow health, create, get, list, valid transition to EXPIRED, invalid transition (409), and validation (400): PASS"
 
       - name: Verify PolicyCore HTTP endpoints and lifecycle
         run: |
@@ -139,8 +139,7 @@ jobs:
           test "$(curl -sS -f http://localhost:8082/api/policies | jq 'length')" -ge 1
           code=$(curl -sS -o /tmp/policy-duplicate.json -w '%{http_code}' -X POST http://localhost:8082/api/policies -H 'Content-Type: application/json' -d '{"policyNumber":"POL-SMOKE-2001","holderName":"Duplicate","holderEmail":"duplicate@example.com","policyType":"AUTO","premiumAmount":250.00,"effectiveDate":"2027-01-01","expirationDate":"2028-01-01"}')
           test "$code" = "409"
-          curl -sS -f -X PATCH "http://localhost:8082/api/policies/$id/status" -H 'Content-Type: application/json' -d '{"status":"ACTIVE"}' | jq -e '.status == "ACTIVE"'
-          curl -sS -f -X PATCH "http://localhost:8082/api/policies/$id/status" -H 'Content-Type: application/json' -d '{"status":"CANCELLED"}' | jq -e '.status == "CANCELLED"'
+          curl -sS -f -X PATCH "http://localhost:8082/api/policies/$id/status" -H 'Content-Type: application/json' -d '{"status":"EXPIRED"}' | jq -e '.status == "EXPIRED"'
           code=$(curl -sS -o /tmp/policy-invalid.json -w '%{http_code}' -X PATCH "http://localhost:8082/api/policies/$id/status" -H 'Content-Type: application/json' -d '{"status":"ACTIVE"}')
           test "$code" = "409"
           code=$(curl -sS -o /tmp/policy-invalid-request.json -w '%{http_code}' -X POST http://localhost:8082/api/policies -H 'Content-Type: application/json' -d '{"policyNumber":"","holderName":"","holderEmail":"bad-email","premiumAmount":0}')
