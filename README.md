@@ -142,8 +142,8 @@ curl -X POST http://localhost:8082/api/policies \
     "holderEmail": "alex@example.com",
     "policyType": "AUTO",
     "premiumAmount": 1200.00,
-    "effectiveDate": "2026-01-01",
-    "expirationDate": "2027-01-01"
+    "effectiveDate": "2027-01-01",
+    "expirationDate": "2028-01-01"
   }'
 ```
 
@@ -157,17 +157,60 @@ Hibernate schema generation is set to `update` to make the demo easier to start.
 
 ## Tests and CI
 
-Run tests from each application directory:
+### Latest verified CI run
+
+The latest checked GitHub Actions run completed successfully on 22 December 2026.
+
+| Check | ClaimFlow | PolicyCore |
+|---|---:|---:|
+| Java 17 setup | Passed | Passed |
+| Maven `verify` | Passed | Passed |
+| Spring application context | Passed | Passed |
+| Tests executed | 1 | 1 |
+| Failures / errors / skipped | 0 / 0 / 0 | 0 / 0 / 0 |
+| Executable JAR packaging | Passed | Passed |
+
+[View the Java CI run](https://github.com/gautamsoumitra27/insurance-platform-suite/actions/runs/51169055763).
+
+The current test in each application is a Spring Boot context-load test. It confirms that the application context, JPA repository configuration and test database can start. It is not a substitute for endpoint, business-rule, database integration or security tests.
+
+### Checks performed
+
+- **Automated build and tests:** GitHub Actions ran `mvn --batch-mode verify` independently for both applications on Java 17. Both jobs passed.
+- **Persistence startup:** Both test runs connected to their H2 in-memory test databases and initialized the JPA entity manager.
+- **Packaging:** Maven created the executable Spring Boot JAR for each application.
+- **Source/configuration review:** The service logic, request validation, status-transition rules, Maven dependencies, CI workflow and Compose service/database wiring were reviewed.
+- **Docker runtime:** Not executed in this verification environment because Docker is not available. The Compose deployment should therefore be treated as unverified here.
+
+### Run the checks locally
+
+Run the Maven verification for each service:
 
 ```bash
 cd claimflow
-mvn test
+mvn --batch-mode clean verify
 
 cd ../policycore
-mvn test
+mvn --batch-mode clean verify
 ```
 
-The GitHub Actions workflow runs Maven verification for both applications on pushes and pull requests to `main`.
+To validate the container setup on a machine with Docker installed:
+
+```bash
+docker compose config
+docker compose up --build
+```
+
+Then check both health endpoints:
+
+```bash
+curl -i http://localhost:8081/api/health
+curl -i http://localhost:8082/api/health
+```
+
+### Current test coverage
+
+The automated suite currently contains one context-load test per application. Dedicated tests for controller responses, request validation, persistence operations, duplicate policy numbers, missing records, invalid status transitions and JWT authorization have not yet been added. These areas should be covered before treating the services as production-ready.
 
 ## Current scope
 
